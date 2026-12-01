@@ -165,6 +165,15 @@ lint:
 lint-imports:
 	lint-imports
 
+# Unit tests that need no API key: the PR gate in .github/workflows/ci_test.yaml.
+# Needs `pip install -e '.[dev,service,arena_hard]'`; `.[dev]` alone leaves three report test
+# modules uncollectable (flask).
+OFFLINE_TESTS ?= tests/api tests/metrics tests/report tests/evaluator tests/utils tests/test_multi_choices.py
+
+.PHONY: test-offline
+test-offline:
+	$(PYTHON) -m pytest $(OFFLINE_TESTS) -q -o addopts="" -p no:warnings
+
 .PHONY: dev
 dev:
 	pip install -e '.[dev,perf,docs]'

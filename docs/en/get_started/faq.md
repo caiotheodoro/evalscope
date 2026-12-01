@@ -61,6 +61,14 @@ For details, please [refer to](https://github.com/modelscope/evalscope/pull/964)
 
 **A:** Set `repeats=N` in `TaskConfig` and `'<dataset_name>': {'aggregation': 'bayes_at_n'}` in `dataset_args`. Each question gets an independent uniform Beta(1,1) prior; the report shows the posterior mean of mean correctness as the score (`bayes_at_n`) and the posterior SD as a diagnostic (`bayes_at_n_sd`), both with dimension `n=N`. Constraints: binary `accuracy`/`exact_match` scores only, exactly one subset, no dataset collections, and every planned generation must have a usable score—missing or duplicate generations fail the run. The SD quantifies sampling uncertainty over the fixed question set; it does not cover drawing a new question set. See the [Bayes@N paper](https://arxiv.org/abs/2510.04265).
 
+**Q: Does the default `mean` report an interval, and what does `num` count under `repeats`?**
+
+**A:** `num` counts scored generations, so `repeats=3` on 12 questions reports `num: 36`. Do not build an interval from `num`: generations of one question are correlated, and the questions are what was sampled. Each subset entry of the report JSON (`metrics[].categories[].subsets[].metadata`) carries `num_questions`, `num_generations`, a question-clustered `stderr`, and `ci95_low`/`ci95_high` with `ci95_method` — a Wilson interval on the effective sample size for 0/1 metrics (`wilson_effective_n`), `mean ± t·stderr` otherwise (`cluster_t`). The interval describes drawing a new set of questions from the same source; it does not cover prompt, seed or judge variation. It is reported per subset only: category and overall rows, the console table and `clipped_mean` carry none.
+
+**Q: How is a multiple-choice reply scored when it has no `ANSWER:` marker?**
+
+**A:** The parser falls back to the last standalone capital letter of the reply, and only when that letter is one of the sample's option labels (`B`, `(C)`, `So we choose D`). A capital inside a word or acronym is ignored, so a refusal, an error string or the mock model's constant output yields no answer and scores 0. Known limits: the fallback does not understand negation or enumeration (`The answer is not D` is read as `D`), and an article `A` that happens to be the last standalone capital is read as a label. Lower-case bare replies (`b`) are not parsed.
+
 **Q: How to remove the "thinking process" (such as `<think>...</think>`) from model outputs?**
 
 **A:** For `evalscope >= v1.0` versions, **paired** `<think>...</think>` blocks are stripped automatically.

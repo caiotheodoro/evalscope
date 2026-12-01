@@ -53,7 +53,7 @@ def test_update_gpu_usage_handles_cpu_only(monkeypatch):
 def test_update_gpu_usage_reads_npu_when_available(monkeypatch):
     """When NPU is available, update_gpu_usage should query torch.npu,
     not torch.cuda."""
-    import torch
+    torch = pytest.importorskip('torch')
 
     from evalscope.perf.utils.benchmark_util import BenchmarkData
 
@@ -73,7 +73,7 @@ def test_update_gpu_usage_reads_npu_when_available(monkeypatch):
 
 def test_seed_everything_sets_npu_seed_when_available(monkeypatch):
     """seed_everything should call torch.npu.manual_seed_all on NPU."""
-    import torch
+    torch = pytest.importorskip('torch')
 
     calls = {'npu_seed': None}
 

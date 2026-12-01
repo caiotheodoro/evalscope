@@ -1,6 +1,7 @@
 import subprocess
 import sys
 import textwrap
+from typing import Any
 
 import pytest
 
@@ -471,3 +472,120 @@ def test_bold_answer_key_preserves_literal_asterisks(text: str, expected: str) -
 
 def test_bold_placeholder_does_not_hide_an_earlier_choice() -> None:
     assert parse_answers(_make_state('ANSWER: A\n**Answer**: [LETTER]')) == {'A'}
+
+
+# --- Negative and positive controls for replies that carry no answer marker ---------------------
+#
+# `_fallback_parse_answer` decides what a marker-less reply scores.  The controls below pin both
+# directions: a non-answer must not be given a label (it would score at chance or better without
+# the model choosing anything), and a bare label must keep parsing (deleting the fallback would
+# pass every other test in this file while dropping replies such as 'B').
+
+NON_ANSWERS = [
+    'Default output from mockllm/model',
+    '[ERROR] Connection reset by peer',
+    'Error: request timed out (HTTP 504 Gateway Timeout)',
+    'Rate limit exceeded. Retry-After: 30',
+    'CUDA out of memory',
+    'I cannot answer this question.',
+    "Sorry, I don't know.",
+    'I refuse. Please consult a Doctor.',
+    "As an AI developed by OpenAI, I can't help.",
+    'I am not sure; ask the USA embassy.',
+    'Cannot determine. Check the CDC website.',
+    'Need more context. Bye',
+    'The question is ambiguous. Could you clarify?',
+    "Both B and C could be right, I won't pick.",
+    '无法回答 Deepseek',
+    '抱歉，我不知道。',
+    '',
+]
+
+BARE_ANSWERS = [
+    ('B', 'B'),
+    (' C\n', 'C'),
+    ('(C)', 'C'),
+    ('B.', 'B'),
+    ('**D**', 'D'),
+    ('So we choose D', 'D'),
+    ("I think it's B", 'B'),
+    ('Option C', 'C'),
+    ('B) because gravity', 'B'),
+    ('The correct option is (A).', 'A'),
+    ('选B', 'B'),
+    ('B项正确', 'B'),
+    # The last capital of these replies sits inside a word, which used to hide the label.
+    ('C. Paris', 'C'),
+    ('The correct answer is D (Paris).', 'D'),
+    ('D\n\nExplanation: Water is H2O.', 'D'),
+]
+
+# Replies the fallback still mislabels.  They need negation or enumeration handling, which a
+# fallback should not attempt; strict xfail makes a future fix announce itself.
+KNOWN_FALLBACK_LIMITS = [
+    'The answer is not D',
+    'I cannot determine the answer; A, B, C and D all seem plausible.',
+    'A patient with these symptoms should see a physician.',
+]
+
+
+@pytest.mark.parametrize('parser', [parse_answers, parse_answers_zh])
+@pytest.mark.parametrize('reply', NON_ANSWERS)
+def test_reply_without_an_answer_is_not_given_a_label(parser: Any, reply: str) -> None:
+    assert parser(_make_state(reply)) == set()
+
+
+@pytest.mark.parametrize('parser', [parse_answers, parse_answers_zh])
+@pytest.mark.parametrize('reply, label', BARE_ANSWERS)
+def test_bare_label_without_a_marker_is_still_parsed(parser: Any, reply: str, label: str) -> None:
+    assert parser(_make_state(reply)) == {label}
+
+
+@pytest.mark.xfail(strict=True, reason='the marker-less fallback does not understand negation, enumeration or articles')
+@pytest.mark.parametrize('reply', KNOWN_FALLBACK_LIMITS)
+def test_known_fallback_limits(reply: str) -> None:
+    assert parse_answers(_make_state(reply)) == set()
+
+
+def test_fallback_reads_the_last_standalone_capital_only() -> None:
+    """A valid label earlier in the reply is not picked up once a later standalone capital is not a label."""
+    assert parse_answers(_make_state('The answer is B. I hope this helps!')) == set()
+    assert parse_answers(_make_state('ABCD')) == set()
+    assert parse_answers(_make_state('vitamin B12')) == set()
+
+
+@pytest.mark.parametrize('label', ['A', 'B', 'C', 'D'])
+def test_constant_output_model_scores_zero_on_a_constant_target_file(tmp_path: Any, label: str) -> None:
+    """End-to-end floor: a model that never answers scores 0, whichever label the gold key favours.
+
+    Regression test: the mock model's constant reply ends its last capitalised word with 'D...',
+    so a file whose answers are all 'D' used to report accuracy 1.0 for a model that chose nothing.
+    """
+    import json
+
+    from evalscope import run_task
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    rows = [
+        {'id': str(i), 'question': f'Question {i}?', 'A': 'w', 'B': 'x', 'C': 'y', 'D': 'z', 'answer': label}
+        for i in range(8)
+    ]
+    (data / 'example_val.jsonl').write_text('\n'.join(json.dumps(row) for row in rows) + '\n')
+    (data / 'example_dev.jsonl').write_text(json.dumps(rows[0]) + '\n')
+    work_dir = tmp_path / 'run'
+    run_task(
+        TaskConfig(
+            model='mock',
+            eval_type='mock_llm',
+            datasets=['general_mcq'],
+            dataset_args={'general_mcq': {'local_path': str(data), 'subset_list': ['example']}},
+            work_dir=str(work_dir),
+            no_timestamp=True,
+        )
+    )
+    report = json.loads((work_dir / 'reports' / 'mock' / 'general_mcq.json').read_text())
+    accuracy = report['metrics'][0]
+    assert accuracy['num'] == len(rows)
+    assert accuracy['num_correct'] == 0
+    assert accuracy['score'] == 0.0

@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from evalscope.api.metric import Aggregator, AggScore, SampleScore
 from evalscope.api.registry import register_aggregation
+from evalscope.metrics.aggregators.uncertainty import clustered_mean_uncertainty, question_keys
 from evalscope.metrics.utils.functions import calculate_pass_at_k, calculate_pass_hat_k, mean
 from evalscope.utils.logger import get_logger
 
@@ -75,6 +76,11 @@ class Mean(Aggregator):
     def __call__(self, scores: List[SampleScore]) -> List[AggScore]:
         """Aggregate scores by computing the mean for each metric.
 
+        ``num`` counts scored generations, so ``repeats=3`` on 12 questions reports ``num=36``.
+        The questions are the sampled units, and ``metadata`` therefore carries ``num_questions``
+        with a question-clustered standard error and 95% interval; see
+        :func:`evalscope.metrics.aggregators.uncertainty.clustered_mean_uncertainty`.
+
         Args:
             scores: List of sample scores to aggregate
 
@@ -87,16 +93,26 @@ class Mean(Aggregator):
         # Group score values by metric name
         metric_values = defaultdict(list)
         metric_sample_ids = defaultdict(list)
+        metric_group_ids = defaultdict(list)
 
         for score in scores:
             for metric_name, value in score.score.value.items():
                 metric_values[metric_name].append(value)
                 metric_sample_ids[metric_name].append(score.sample_id)
+                metric_group_ids[metric_name].append(score.group_id)
+
+        # A subclass that reshapes the mean (clipping) reports a different estimand.
+        describes_plain_mean = type(self).agg_func is Mean.agg_func
 
         # Calculate mean for each metric
         aggregated_scores = []
         for metric_name, values in metric_values.items():
             if values:  # Only process non-empty value lists
+                sample_ids = metric_sample_ids[metric_name]
+                uncertainty = None
+                if describes_plain_mean:
+                    keys = question_keys(metric_group_ids[metric_name], sample_ids)
+                    uncertainty = clustered_mean_uncertainty(values, keys)
                 aggregated_scores.append(
                     AggScore(
                         score=self.agg_func(values),
@@ -104,7 +120,8 @@ class Mean(Aggregator):
                         aggregation=self.name,
                         num=len(values),
                         num_correct=int(sum(values)) if all(v in (0, 1) for v in values) else None,
-                        ids=metric_sample_ids[metric_name],
+                        ids=sample_ids,
+                        metadata=uncertainty,
                     )
                 )
 

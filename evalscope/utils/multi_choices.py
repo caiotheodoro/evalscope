@@ -207,15 +207,31 @@ def extract_answer_line(text: str) -> Optional[str]:
     return None
 
 
+# A capital letter standing alone as a token: 'B', '(C)', '**D**', 'choose D', '选B'.  A capital inside
+# a word or an acronym ('Default', 'ERROR', 'H2O') is prose, not a choice.
+_STANDALONE_CAPITAL_RE = re.compile(r'(?<![A-Za-z0-9])[A-Z](?![A-Za-z0-9])')
+
+
 def _fallback_parse_answer(completion: str, allowed_options: set[str]) -> Optional[set[str]]:
-    # Fallback to find the last upper case letter
-    for letter in reversed(completion):
-        if letter.isupper():
-            # A letter that is not one of the sample's labels cannot be the model's choice, and
-            # returning it would record an answer the model never gave.  Reporting no answer
-            # scores the same (an invalid label never equals the target) and stays diagnosable.
-            return {letter} if letter in allowed_options else None
-    return None
+    """Read a reply that carries no answer marker: its last standalone capital, if that is a label.
+
+    The previous rule took the last upper-case character of the whole reply, so refusals, error
+    strings and the mock model's constant output were scored as answers whenever their last
+    capital happened to be a label ('Default output from mockllm/model' -> 'D').  Requiring a
+    standalone token keeps bare replies ('B', '(C)', 'So we choose D') parseable while those
+    non-answers yield nothing.
+
+    Known limits: negation and enumeration are not understood ('The answer is not D' and
+    'A, B, C and D all seem plausible' still yield 'D'), and the article 'A' or the pronoun 'I'
+    is read as a label when it is the last standalone capital and the sample has that option.
+    """
+    tokens = _STANDALONE_CAPITAL_RE.findall(completion or '')
+    if not tokens:
+        return None
+    # A token that is not one of the sample's labels cannot be the model's choice, and
+    # returning it would record an answer the model never gave.  Reporting no answer
+    # scores the same (an invalid label never equals the target) and stays diagnosable.
+    return {tokens[-1]} if tokens[-1] in allowed_options else None
 
 
 def _is_label_word(word: str, allowed_options: set[str]) -> bool:
@@ -277,12 +293,13 @@ def parse_answers(state: TaskState, multiple_correct: bool = False, completion: 
     """
     Convenience function for extracting answers from the state output.
 
-    The generated response must be in the format 'ANSWER: <answers>',
-    otherwise we can't extract what the model thinks is "true". We can be a
+    The generated response should be in the format 'ANSWER: <answers>'. We can be a
     bit flexible whether these are "AB" vs "A,B" vs "A B".
 
-    However, if the answer isn't in the expected format the model has
-    failed in the task so we'll ultimately just mark it as incorrect
+    A reply without any answer marker is not rejected outright: `_fallback_parse_answer`
+    reads its last standalone capital letter when that letter is one of the sample's labels
+    ('B', '(C)', 'So we choose D'). A reply with neither a marker nor such a token - a
+    refusal, an error string - yields the empty set and is scored as incorrect.
 
     Args:
         state: The task state holding the model output and the available choices.
@@ -346,9 +363,11 @@ def parse_answers_zh(state: TaskState, multiple_correct: bool = False, completio
     """
     Convenience function for extracting answers from the state output in Chinese format.
 
-    The generated response must be in the format '答案：选项',
-    otherwise we can't extract what the model thinks is "true". We can be a
+    The generated response should be in the format '答案：选项'. We can be a
     bit flexible whether these are "AB" vs "A,B" vs "A B".
+
+    A reply without the marker falls back to `_fallback_parse_answer`, exactly as in
+    `parse_answers`; a reply with neither a marker nor a standalone label yields the empty set.
 
     Args:
         state: The task state holding the model output and the available choices.

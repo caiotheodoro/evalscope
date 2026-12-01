@@ -62,6 +62,14 @@
 
 **A:** 在`TaskConfig`中设置`repeats=N`，并在`dataset_args`中设置`'<dataset_name>': {'aggregation': 'bayes_at_n'}`。每道题使用独立的均匀 Beta(1,1) 先验；报告中`bayes_at_n`为平均正确率的后验均值（作为分数展示），`bayes_at_n_sd`为后验标准差（诊断量），两者均带维度`n=N`。限制：仅支持二元`accuracy`/`exact_match`分数、恰好一个 subset、不支持数据集合集（collection），且每个计划采样都必须有可用分数——缺失或重复会导致运行报错。该 SD 只刻画固定题集上的采样不确定性，不包含换一批题目的不确定性。详见 [Bayes@N 论文](https://arxiv.org/abs/2510.04265)。
 
+**Q: 默认的 `mean` 聚合是否给出置信区间？设置 `repeats` 后 `num` 统计的是什么？**
+
+**A:** `num` 统计的是参与计分的生成次数，因此 12 道题、`repeats=3` 时报告 `num: 36`。不要用 `num` 构造置信区间：同一道题的多次生成彼此相关，被抽样的单位是题目。报告 JSON 中每个子集条目（`metrics[].categories[].subsets[].metadata`）包含 `num_questions`、`num_generations`、按题目聚类的 `stderr`，以及 `ci95_low`/`ci95_high` 和 `ci95_method`：0/1 指标使用基于有效样本量的 Wilson 区间（`wilson_effective_n`），其他指标使用 `mean ± t·stderr`（`cluster_t`）。该区间描述的是从同一来源重新抽取一组题目的抽样误差，不包含提示词、随机种子或裁判模型带来的波动。目前仅在子集层面给出：类别行、总体行、终端表格以及 `clipped_mean` 均不包含。
+
+**Q: 选择题的回复中没有 `ANSWER:` 标记时如何计分？**
+
+**A:** 解析器会回退到回复中最后一个独立出现的大写字母，并且仅当该字母是当前样本的选项标签时才采用（如 `B`、`(C)`、`So we choose D`）。单词或缩写内部的大写字母会被忽略，因此拒答、报错字符串或 mock 模型的固定输出不会被解析出答案，得分为 0。已知局限：回退规则不理解否定或列举（`The answer is not D` 会被读作 `D`），恰好是最后一个独立大写字母的冠词 `A` 也会被当作标签；小写的单字母回复（如 `b`）不会被解析。
+
 **Q: 如何移除模型输出中的“思考过程”（如 `<think>...</think>`）？**
 
 **A:** 对于`evalscope >= v1.0 `版本，会自动剥离**成对出现**的 `<think>...</think>`。

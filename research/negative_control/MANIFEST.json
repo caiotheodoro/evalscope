@@ -1,0 +1,25 @@
+{
+ "source": "07-artifacts (research-unit-campaign/deep-research/notes/evalscope)",
+ "cells": {
+  "qwen05_t32": {
+   "n": 192,
+   "source_replies_sha256": "8347b2465ab77d73a0202123a9e6d1d0c918e741de35e5e8ec4b7af3dcc126d5",
+   "bundle_sha256": "1a39d65c8c031c1e34b339e7906a727fbc2c395c6d774363c4b95c2f9cdc7efd",
+   "parser_sha256": {
+    "U0": "3808f440b9812d0446aee17c8a6a7c79ce4c9d5a26bb5bc602cadbf715e63fa7",
+    "O1": "3e76135a3220dc637c01077294c5cfd0a5fdce9098a537ea225b947801a4d90c",
+    "U1": "0cde5b2b475a04824316ce100f62e46d655dbbbf5f03f80d48218556d569c550"
+   }
+  },
+  "smol135_t32": {
+   "n": 192,
+   "source_replies_sha256": "d2ccc973993fe8562496d6fbe75bc604ca008fc6a3803fb257a005431c5245bd",
+   "bundle_sha256": "b303763af7959dab166ced0c8cfd5989f98e5167280b6046ba3958f02c2054b0",
+   "parser_sha256": {
+    "U0": "3808f440b9812d0446aee17c8a6a7c79ce4c9d5a26bb5bc602cadbf715e63fa7",
+    "O1": "3e76135a3220dc637c01077294c5cfd0a5fdce9098a537ea225b947801a4d90c",
+    "U1": "0cde5b2b475a04824316ce100f62e46d655dbbbf5f03f80d48218556d569c550"
+   }
+  }
+ }
+}
